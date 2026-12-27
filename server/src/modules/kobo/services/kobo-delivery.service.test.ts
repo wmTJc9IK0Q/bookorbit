@@ -159,6 +159,36 @@ describe('KoboDeliveryService.prepareDownload', () => {
     await expect(service.prepareDownload(1, 2, 3, 'stale')).rejects.toThrow(NotFoundException);
     expect(resolve).not.toHaveBeenCalled();
   });
+
+  it('heals a delivery whose rebuilt KEPUB cannot be confirmed by digest through a fresh offer of the current file', async () => {
+    const { service, repository, offer, resolve, artifact } = makeService();
+    const stale = record({ state: 'offered' });
+    const fresh = record({ id: 'fresh', state: 'offered' });
+    offer.mockResolvedValueOnce(stale).mockResolvedValueOnce(fresh);
+    const freshArtifact = artifact('fresh');
+    resolve.mockRejectedValueOnce(new ConflictException({ code: 'DELIVERY_ARTIFACT_UNAVAILABLE' })).mockResolvedValueOnce(freshArtifact);
+
+    await expect(service.prepareDownload(1, 2, 3)).resolves.toEqual({ record: fresh, artifact: freshArtifact });
+
+    expect(repository.retire).toHaveBeenCalledWith(1, 2, 'stale');
+    expect(repository.reoffer).toHaveBeenCalledWith(1, 2, 3);
+    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(resolve).toHaveBeenLastCalledWith(1, 2, fresh);
+  });
+
+  it('replaces a delivery whose source file changed with a fresh offer instead of failing the download', async () => {
+    const { service, repository, offer, resolve, artifact } = makeService();
+    const fresh = record({ id: 'fresh', state: 'offered' });
+    offer.mockResolvedValueOnce(record()).mockResolvedValueOnce(fresh);
+    const freshArtifact = artifact('fresh');
+    resolve.mockRejectedValueOnce(new ConflictException({ code: 'DELIVERY_SOURCE_CHANGED' })).mockResolvedValueOnce(freshArtifact);
+
+    await expect(service.prepareDownload(1, 2, 3)).resolves.toEqual({ record: fresh, artifact: freshArtifact });
+
+    expect(repository.retire).toHaveBeenCalledWith(1, 2, 'stale');
+    expect(repository.reoffer).toHaveBeenCalledWith(1, 2, 3);
+    expect(resolve).toHaveBeenLastCalledWith(1, 2, fresh);
+  });
 });
 
 describe('KoboDeliveryService.transferObserved', () => {
