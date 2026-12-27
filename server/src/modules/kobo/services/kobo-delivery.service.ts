@@ -213,6 +213,7 @@ export class KoboDeliveryService {
   }
 
   async resolve(userId: number, deviceId: number, record: KoboDeliveryRecord): Promise<DeliveryArtifact> {
+    const startedAt = Date.now();
     await this.repository.assertDevice(userId, deviceId);
     await this.access.assertBookAccessible(userId, record.bookId);
     if (record.sourceFileId === null) throw new ConflictException({ code: 'DELIVERY_ARTIFACT_UNAVAILABLE' });
@@ -252,6 +253,9 @@ export class KoboDeliveryService {
         const archive = await kepubArchiveMetadata(path, record.metadata);
         if (archive.sha256 !== record.metadata.sha256) {
           if (!(await this.holdsDeliveredContent(record, path))) throw new ConflictException({ code: 'DELIVERY_ARTIFACT_UNAVAILABLE' });
+          this.logger.log(
+            `[kobo.delivery] [end] userId=${userId} deviceId=${deviceId} bookId=${record.bookId} deliveryId=${record.id} durationMs=${Date.now() - startedAt} source=regenerated_rendition - cache holds a rebuilt KEPUB of the delivered content; streaming it under its own hashes`,
+          );
         } else if (!record.options.kepubContentDigest) {
           await this.rememberContentDigest(record, path);
         }
